@@ -56,8 +56,8 @@ def main():
     if args.folder.exists():
         parser.error("Choose a new folder to keep images from different runs separate")
     try:
-        from detector import detect_leaves
-        count, pixels, total = export_masks(args.image, args.folder, detect_leaves, union_path=args.union)
+        from detector import measure_file
+        count, pixels, total = export_masks(args.image, args.folder, measure_file, union_path=args.union)
     except Exception as exc:
         parser.error(f"{exc}. Any partial export must be discarded before analysis.")
     print(f"{count} masks, {pixels} visible pixels, {100 * pixels / total:.2f}% coverage")
