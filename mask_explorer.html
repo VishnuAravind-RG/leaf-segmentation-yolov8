@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src blob: data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Leaf coverage · Mask explorer</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f6f7f1;color:#143b31;font:16px/1.5 system-ui,sans-serif}
+main{max-width:1080px;margin:auto;padding:36px 5vw}
+header,.bar,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{border-bottom:1px solid #cad6cc;padding-bottom:16px}
+small{font-size:12px;letter-spacing:1.7px;font-weight:700;text-transform:uppercase}
+h1{font:normal clamp(38px,6vw,64px)/1.1 Georgia,serif;letter-spacing:-1.5px;margin:32px 0 12px}
+p{color:#466357;margin:0 0 20px;max-width:72ch}
+button,.upload{font:600 14px system-ui;cursor:pointer;background:white;border:1px solid #b8c9be;border-radius:8px;padding:11px 15px;color:inherit}
+.upload,button[aria-pressed=true]{background:#164b3c;color:white;border-color:#164b3c}
+button:hover,.upload:hover{box-shadow:0 0 0 2px #90bca4}
+:focus-visible,.upload:focus-within{outline:3px solid #b75b11;outline-offset:3px}
+.upload{position:relative}
+input{position:absolute;inset:0;width:100%;opacity:0;cursor:pointer}
+#status{color:#365c4d;font-size:14px}
+#status.error{color:#922810}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:#d5dfd6;border:1px solid #d5dfd6;border-radius:14px;overflow:hidden;margin:22px 0}
+.stats div{padding:16px;background:white}
+dt{color:#506a5d;font-size:14px}
+dd{font-size:clamp(22px,3vw,32px);font-variant-numeric:tabular-nums;letter-spacing:-1px;margin:2px 0 0;overflow-wrap:anywhere}
+figure{margin:0;padding:16px;background:white;border:1px solid #d5dfd6;border-radius:16px}
+canvas{width:100%;display:block;max-height:50vh;object-fit:contain;background:#102f28;border-radius:10px;margin:15px 0}
+figcaption{font-size:14px;color:#385548}
+#key{display:inline-block;width:12px;height:12px;margin-right:6px;border-radius:3px}
+details{margin-top:20px}summary{cursor:pointer;font-weight:600}
+table{width:100%;text-align:left;border-collapse:collapse}
+th,td{border-bottom:1px solid #d5dfd6;padding:9px}
+footer{margin-top:24px;font-size:14px}
+@media(max-width:620px){main{padding:20px 14px}.stats{grid-template-columns:1fr 1fr}figure{padding:10px}.row{gap:6px}button,.upload{padding:11px 10px}}
+</style>
+</head>
+<body>
+<main>
+<header><small>Leaf segmentation / Mask explorer</small>
+<div class="row"><button id="reset">Load example</button>
+<label class="upload">Open PNG masks<input type="file" multiple accept="image/png" id="files"></label></div></header>
+<h1>How much of the frame is leaf?</h1>
+<p>Compare individual leaves with the area they cover together. Where leaves overlap, each visible pixel counts only once.</p>
+<div id="source"></div>
+<div id="status" role="status" aria-live="polite"></div>
+<dl class="stats">
+<div><dt>Nonempty masks</dt><dd id="count"></dd></div>
+<div><dt>Visible pixels</dt><dd id="pixels"></dd></div>
+<div><dt>Coverage</dt><dd id="coverage"></dd></div>
+<div><dt>Shared pixels</dt><dd id="shared"></dd></div>
+</dl>
+<figure>
+<div class="bar"><div class="row" role="group" aria-label="Display">
+<button data-view="instances">Instances</button><button data-view="union">Union</button><button data-view="overlap">Overlap</button>
+</div><span id="size"></span></div>
+<canvas id="plot" role="img" aria-describedby="legend"></canvas>
+<figcaption><span id="key"></span><span id="legend"></span></figcaption>
+</figure>
+<details><summary>Inspect individual masks</summary>
+<table><thead><tr><th>Mask</th><th>Pixels</th><th>Frame share</th></tr></thead><tbody id="rows"></tbody></table>
+</details>
+<footer><p>Choose one binary PNG per instance on the same pixel grid. Use white foreground on black or transparent background. Files stay in this tab. The viewer measures masks and does not run a trained model.</p></footer>
+</main>
+<script>
+'use strict';
+const el = id => document.getElementById(id);
+const format = n => n.toLocaleString('en-US');
+const percent = (n, total) => (100*n/total).toFixed(2)+'%';
+const palette = [[126,215,163],[213,225,118],[102,192,207],[94,177,122],[237,187,105]];
+const modes = {
+  instances:'Each mask gets a colour from a repeating palette. Overlaps show the last layer.',
+  union:'Green shows pixels covered by at least one mask.',
+  overlap:'Orange shows pixels shared by two or more masks. Other leaf pixels are muted.'
+};
+let data, view='instances', generation=0;
+function summary(width,height) {
+  if(!width || !height || width>8192 || height>8192 || width*height>12000000)
+    throw Error('Use images up to 12 megapixels and 8192 pixels per side.');
+  return {width,height,depth:new Uint8Array(width*height),top:new Uint8Array(width*height),
+          areas:[],pixels:0,shared:0};
+}
+function addMask(set,inside) {
+  let area=0;
+  for(let i=0;i<set.depth.length;i++){
+    if(!inside(i)) continue;
+    area++;
+    const depth=++set.depth[i];
+    if(depth===1) set.pixels++;
+    if(depth===2) set.shared++;
+    set.top[i]=set.areas.length%palette.length;
+  }
+  set.areas.push(area);
+}
+function render(){
+  const {width,height,depth,top}=data;
+  const canvas=el('plot');
+  canvas.width=width; canvas.height=height;
+  const ctx=canvas.getContext('2d');
+  const image=ctx.createImageData(width,height);
+  const bg=[16,47,40], muted=[54,93,81], orange=[255,165,64];
+  for(let i=0;i<depth.length;i++){
+    let rgb=bg;
+    if(depth[i]) rgb=view==='instances'?palette[top[i]]:view==='union'?palette[0]:depth[i]>1?orange:muted;
+    const j=i*4;
+    image.data[j]=rgb[0]; image.data[j+1]=rgb[1]; image.data[j+2]=rgb[2]; image.data[j+3]=255;
+  }
+  ctx.putImageData(image,0,0);
+  canvas.setAttribute('aria-label',view+' view, '+data.pixels+' visible pixels, '+data.shared+' shared');
+  el('key').style.background=view==='overlap'?'#ffa540':'#7ed7a3';
+  el('legend').textContent=modes[view];
+  document.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===view)));
+}
+function show(set,label){
+  data=set;
+  const total=set.width*set.height;
+  el('status').className='';
+  el('source').textContent=label;
+  el('status').textContent='';
+  el('count').textContent=set.areas.filter(x=>x>0).length;
+  el('pixels').textContent=format(set.pixels);
+  el('coverage').textContent=percent(set.pixels,total);
+  el('shared').textContent=format(set.shared);
+  el('size').textContent=set.width+' × '+set.height+' px';
+  el('rows').replaceChildren();
+  set.areas.forEach((area,i)=>{
+    const row=el('rows').insertRow();
+    for(const value of [i+1,format(area),percent(area,total)]) row.insertCell().textContent=value;
+  });
+  render();
+}
+function example(){
+  generation++;
+  const set=summary(900,410);
+  for(const [cx,cy,angle,length,radius] of [[268,205,.55,212,81],[430,155,-1.2,156,78],[620,166,-.52,224,88],[514,299,.24,177,69]]){
+    const c=Math.cos(angle),s=Math.sin(angle);
+    addMask(set,i=>{
+      const x=i%set.width-cx,y=Math.floor(i/set.width)-cy;
+      const u=(x*c+y*s)/length,v=(y*c-x*s)/radius;
+      return Math.abs(u)<1 && Math.abs(v-.09*Math.sin(4*u))<1-u*u;
+    });
+  }
+  show(set,'Synthetic example · Four generated shapes · No model inference');
+}
+async function load(files){
+  const token=++generation;
+  try{
+    if(files.length>128) throw Error('Select at most 128 masks.');
+    let next;
+    for(const file of files){
+      if(file.size>16000000) throw Error('Each PNG must be under 16 MB.');
+      const header=new DataView(await file.slice(0,24).arrayBuffer());
+      if(token!==generation) return;
+      if(header.byteLength<24 || header.getUint32(0)!==0x89504e47 || header.getUint32(4)!==0x0d0a1a0a)
+        throw Error('Select valid PNG masks.');
+      const w=header.getUint32(16),h=header.getUint32(20);
+      if(!next) {
+        if(w*h*files.length>120000000) throw Error('Select a smaller batch of masks.');
+        next=summary(w,h);
+      }
+      if(w!==next.width || h!==next.height) throw Error('All masks must have identical dimensions.');
+      el('status').textContent='Reading mask '+(next.areas.length+1)+' of '+files.length;
+      const bitmap=await createImageBitmap(file);
+      try{
+        if(token!==generation) return;
+        if(bitmap.width!==w || bitmap.height!==h) throw Error('Unexpected image dimensions.');
+        const canvas=document.createElement('canvas');
+        canvas.width=w; canvas.height=h;
+        const ctx=canvas.getContext('2d');
+        ctx.drawImage(bitmap,0,0);
+        const rgba=ctx.getImageData(0,0,w,h).data;
+        canvas.width=0;
+        addMask(next,i=>rgba[4*i+3]>=128 && rgba[4*i]>=128 && rgba[4*i+1]>=128 && rgba[4*i+2]>=128);
+      }finally{bitmap.close();}
+    }
+    if(next) show(next,'Local masks · '+files.length+' PNG files · No model inference');
+  }catch(err){
+    if(token!==generation) return;
+    el('status').className='error';
+    el('status').textContent=(err instanceof DOMException?'Cannot read this image.':err.message)+' Previous results retained.';
+  }
+}
+el('files').onchange=e=>{
+  const files=Array.from(e.target.files);
+  e.target.value='';
+  if(files.length) load(files);
+};
+el('reset').onclick=example;
+document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>{view=b.dataset.view;render();});
+example();
+</script>
+</body>
+</html>
