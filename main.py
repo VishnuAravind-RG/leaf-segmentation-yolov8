@@ -165,7 +165,11 @@ class LeafCounterApp(QWidget):
             self.load_image(file)
 
     def load_image(self, file):
+        if QPixmap(file).isNull():
+            QMessageBox.warning(self, "Invalid image", "Select a readable image file.")
+            return
         self.image_path = file
+        self.result_img = None
         pixmap = QPixmap(file).scaled(self.image_label.width(), self.image_label.height(), Qt.KeepAspectRatio, Qt.SmoothTransformation)
         self.image_label.setPixmap(pixmap)
         self.count_label.setText("Leaf Count: N/A")
@@ -178,7 +182,11 @@ class LeafCounterApp(QWidget):
             QMessageBox.warning(self, "Error", "Please upload or drag & drop an image first.")
             return
 
-        result_img, count, pixel_count, (w, h) = detect_leaves(self.image_path)
+        try:
+            result_img, count, pixel_count, (w, h) = detect_leaves(self.image_path)
+        except (ValueError, OSError, RuntimeError, cv2.error) as exc:
+            QMessageBox.warning(self, "Detection failed", str(exc))
+            return
         self.result_img = result_img
         qimg = self.convert_cv_qt(result_img)
         self.image_label.setPixmap(QPixmap.fromImage(qimg))
@@ -191,14 +199,20 @@ class LeafCounterApp(QWidget):
         if self.result_img is not None:
             save_path, _ = QFileDialog.getSaveFileName(self, "Save Image", "", "PNG Files (*.png);;JPG Files (*.jpg)")
             if save_path:
-                cv2.imwrite(save_path, self.result_img)
+                try:
+                    saved = cv2.imwrite(save_path, self.result_img)
+                except cv2.error:
+                    saved = False
+                if not saved:
+                    QMessageBox.warning(self, "Save failed", "Check the file extension and folder permissions.")
+                    return
                 QMessageBox.information(self, "Saved", "Image saved successfully.")
 
     def convert_cv_qt(self, img):
         rgb_image = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
         h, w, ch = rgb_image.shape
         bytes_per_line = ch * w
-        return QImage(rgb_image.data, w, h, bytes_per_line, QImage.Format_RGB888)
+        return QImage(rgb_image.data, w, h, bytes_per_line, QImage.Format_RGB888).copy()
 
     def dragEnterEvent(self, event):
         if event.mimeData().hasUrls():
