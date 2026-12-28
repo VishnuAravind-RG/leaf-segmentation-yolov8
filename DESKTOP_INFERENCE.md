@@ -30,6 +30,12 @@ The desktop detector requests masks at the input resolution. Leaf count is the n
 
 Run `python -m unittest test_leaf_coverage` with NumPy installed to check overlap, empty predictions, thresholding and mask dimensions without loading weights or starting Qt.
 
+## Inspect a prediction in the explorer
+
+With the desktop dependencies and trained weights installed, run `python export_masks.py photo.jpg sample_masks`. The destination must be new. Each instance is saved as a separate full-resolution grayscale PNG. Open `mask_explorer.html` locally and select all PNGs from that folder together. Compare the visible pixel count with the command output. The detector's annotated preview is not a mask.
+
+If inference fails, do not use a partial folder. Retry with a new output path. If no instances are found the folder is empty. Run `python -m unittest test_export_masks` with NumPy and Pillow to verify PNG round-tripping without loading a model.
+
 ## Compare images in a folder
 
 With the same checkpoint installed, run `python batch_coverage.py your_images coverage.csv`. The command scans the top level for JPEG and PNG files in filename order. It leaves existing reports untouched.
