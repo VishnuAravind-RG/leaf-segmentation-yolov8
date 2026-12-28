@@ -2,3 +2,4 @@ pyqt5
 ultralytics
 opencv-python
 Pillow
+numpy
