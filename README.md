@@ -1,6 +1,35 @@
 # Leaf Segmentation Using YOLOv8 for Precision Agriculture
 
-This project implements a leaf segmentation model using the YOLOv8-nano segmentation architecture to support precision agriculture. Unlike detection-based approaches, this model performs pixel-wise segmentation of leaves to provide accurate area estimates, enabling downstream analysis such as plant growth monitoring, stress detection, and health classification.
+This project started during an internship at the Indian Institute of Science (IISc), Bangalore. It uses YOLOv8 instance masks to count leaves and estimate the fraction of a photograph covered by leaves. Overlapping pixels count once. Physical area requires calibration.
+
+The desktop workflow, mask explorer, batch reports and evaluation tools on this review branch are independent follow-up work. The original dataset and training notes are preserved below.
+
+## Choose a starting point
+
+| Goal | Start here | Requirements |
+|---|---|---|
+| Inspect an overlap visually | Open [mask_explorer.html](mask_explorer.html) locally and choose **Overlap** | Modern browser |
+| Reproduce a complete synthetic run | Run the example below | Python 3.10+, NumPy, Pillow |
+| Compare predicted and reference masks | [Evaluation protocol](#evaluate-leaf-masks-offline) | Binary PNG pairs |
+| Count leaves in photographs | [Desktop controls and batch export](DESKTOP_INFERENCE.md) | Full dependencies and trusted leaf weights |
+
+## Try an end-to-end example
+
+From the repository root in a virtual environment, use a fresh output directory.
+
+```sh
+python -m pip install numpy Pillow
+python demo_pipeline.py example
+python evaluate_masks.py example/reference example/predictions --json checked.json
+```
+
+The first script simulates two overlapping masks and deliberately shifts one reference shape. It exercises the same CSV writer, instance export and evaluation code used with model predictions. The expected first line is
+
+```text
+Synthetic only | 2 masks | 22705 visible pixels | IoU 0.9520 | Dice 0.9754
+```
+
+Open both PNGs from `example/instances` together in the explorer. Compare **Visible pixels** with `example/coverage.csv` and the two evaluation reports in `example/scores.json` and `checked.json`. These values describe only the generated shapes. No photographs, checkpoint, training run or network service is needed after setup.
 
 ## Evaluate leaf masks offline
 
@@ -75,25 +104,29 @@ scores are one, including for an entirely empty pooled union. Inspect
 `both_empty` because empty pairs can raise the macro average without
 adding any foreground evidence to the pooled counts.
 
-## Objective
+## Original internship notes
+
+The dataset, training configuration and metrics in this section are reported in the original project. They were not independently reproduced in the offline tests.
+
+### Objective
 
 The aim is to develop a lightweight, real-time, and robust segmentation model that can run efficiently on edge devices and be accessible to non-technical users in agricultural environments.
 
-## Dataset
+### Dataset
 
 * Total Images: 358 RGB images (1280×720 resolution)
 * Source: Field-captured at IISc Bangalore
 * Annotation: Polygon masks for 4,812 leaves (average \~13 leaves per image)
 * Diversity: Includes various leaf types with occlusion, overlapping, and real lighting conditions
 
-## Model Architecture
+### Model Architecture
 
 * Base: YOLOv8-nano segmentation model
 * Segmentation Head: 4 transposed convolutions (kernel size = 3, stride = 2)
 * Output Mask Size: 160×160, upsampled to 640×640
 * Total Parameters: \~3.1M
 
-## Training Details
+### Training Details
 
 * Epochs: 100
 * Batch Size: 16
@@ -103,7 +136,7 @@ The aim is to develop a lightweight, real-time, and robust segmentation model th
   ℒ = 0.7 × ℒ\_mask + 0.3 × ℒ\_detect
   ℒ\_mask = Binary Cross-Entropy + Dice Loss
 
-## Evaluation Metrics
+### Evaluation Metrics
 
 | Metric            | Value                    |
 | ----------------- | ------------------------ |
@@ -113,7 +146,7 @@ The aim is to develop a lightweight, real-time, and robust segmentation model th
 | mAP\@0.5:0.95     | 0.543                    |
 | Inference Latency | \~78 ms (Snapdragon 855) |
 
-## Why Segmentation Over Detection
+### Why Segmentation Over Detection
 
 While detection models identify leaf locations using bounding boxes, segmentation provides detailed mask-level data, allowing:
 
@@ -126,20 +159,18 @@ While detection models identify leaf locations using bounding boxes, segmentatio
 Clone the repository and install dependencies:
 
 ```bash
-git clone https://github.com/VishnuAravind-RG/leaf-segmentation-yolov8.git
+git clone --branch portfolio/review-20261228 https://github.com/VishnuAravind-RG/leaf-segmentation-yolov8.git
 cd leaf-segmentation-yolov8
 pip install -r requirements.txt
 ```
 
 ## Running Inference
 
-Run inference using the trained segmentation model:
+Place trusted leaf-trained weights at `resources/model.pt` before counting. A generic segmentation checkpoint cannot identify the project’s leaf class reliably. See [desktop and CLI instructions](DESKTOP_INFERENCE.md#run-the-desktop-app) for controls, batch reports and offline tests.
 
-```bash
-yolo task=segment mode=predict model=yolov8n-seg.pt source=your_images/ save=True
+```sh
+python main.py
 ```
-
-Ensure the `yolov8n-seg.pt` model file is placed in the working directory or specify the correct path.
 
 ## Future Work
 
