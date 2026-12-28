@@ -21,7 +21,8 @@ def get_model_path(filename):
     return os.path.join(base_path, filename)
 
 model = YOLO(get_model_path("resources/model.pt"))
-def detect_leaves(image_path):
+def detect_leaves(image_path, *, on_mask=None):
+    """Optionally stream each original-resolution binary mask to a callback."""
     img = cv2.imread(image_path)
     if img is None:
         raise ValueError("Could not read the selected image")
@@ -29,7 +30,16 @@ def detect_leaves(image_path):
     # Request original-resolution masks to avoid stretching padded predictions.
     result = model.predict(source=img, conf=0.25, save=False, retina_masks=True)[0]
     masks = () if result.masks is None else result.masks.data
-    count, covered = visible_coverage((m.cpu().numpy() for m in masks), img.shape)
+    def predictions():
+        for item in masks:
+            pixels = item.cpu().numpy()
+            if on_mask is not None:
+                if pixels.shape != img.shape[:2]:
+                    raise ValueError("Unexpected prediction dimensions")
+                on_mask(pixels > 0.5)
+            yield pixels
+
+    count, covered = visible_coverage(predictions(), img.shape)
     total_pixels = int(np.count_nonzero(covered))
     if total_pixels:
         overlay = np.zeros_like(img)
