@@ -16,19 +16,36 @@ Run `node --test test_mask_explorer.cjs` with Node 20 or newer. These offline te
 
 ## Run the desktop app
 
-From the repository root, install the project dependencies with `python -m pip install -r requirements.txt` in a virtual environment.
+From the repository root, install the desktop dependencies in a Python 3.10+ virtual environment with `python -m pip install -r requirements.txt`. Use compatible builds of Ultralytics and PyTorch with `torch.serialization.safe_globals` support. Put a **trusted, leaf-trained segmentation checkpoint** at `resources/model.pt`. Do not use an unknown checkpoint or a generic COCO model. Keep weights and field images outside version control.
 
-Run inference using the trained segmentation model:
+Start with `python main.py`. You can open and preview photos without loading weights. The first count loads the model in the worker. The process reuses a successful load. Restart after replacing loaded weights.
 
-```bash
-yolo task=segment mode=predict model=resources/model.pt source=your_images/ save=True
+| Action | Shortcut | Behaviour |
+|---|---|---|
+| Open | Ctrl+O | Select a JPEG or PNG, or drop one on the window |
+| Count or retry | Ctrl+Enter | Start one inference at a time |
+| Original | Ctrl+R | Switch between the source and the annotated result |
+| Save overlay | Ctrl+S | Save the full-resolution result even when inspecting the original |
+
+Selecting another image during inference discards the previous result and waits for that job to finish before enabling Count. Closing also waits for the worker. A stalled inference can delay shutdown. If a count fails, check the image, installed dependencies and checkpoint, then retry. A zero count is a completed prediction.
+
+The model requests original-resolution masks at confidence 0.25. Leaf count is the number of predicted instances. Visible area is the union of pixels above 0.5 in the masks. Repeated overlap contributes once. The preview scales to the window. CSV and PNG exports skip drawing the preview.
+
+For a separate Ultralytics prediction run with the same trusted weights, use
+
+```sh
+yolo task=segment mode=predict model=resources/model.pt source=your_images/ conf=0.25 retina_masks=True save=True
 ```
 
-Place your trusted, leaf-trained segmentation checkpoint at `resources/model.pt`. A generic COCO checkpoint does not supply the trained leaf class. Start the desktop app from the repository root with `python main.py`, select an image, then count leaves.
+## Regression checks
 
-The desktop detector requests masks at the input resolution. Leaf count is the number of predicted instances. Total Leaf Pixels counts the union of the masks above 0.5, so a pixel shared by two detections contributes once. This measures visible area in pixels, not physical surface area.
+From the project root, run the following with NumPy, Pillow, PyQt5 and Node 20+ installed. The first command uses synthetic data and simulated predictions. The widget tests select the offscreen Qt platform by default and skip when PyQt5 is unavailable. No test requires a model.
 
-Run `python -m unittest test_leaf_coverage` with NumPy installed to check overlap, empty predictions, thresholding and mask dimensions without loading weights or starting Qt.
+```sh
+python -m unittest test_leaf_coverage test_detector test_batch_coverage test_export_masks test_evaluate_masks test_demo_pipeline
+python -m unittest test_desktop
+node --test test_mask_explorer.cjs
+```
 
 ## Inspect a prediction in the explorer
 
