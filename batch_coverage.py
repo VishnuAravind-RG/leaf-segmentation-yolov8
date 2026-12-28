@@ -41,8 +41,8 @@ def main(argv=None, detect=None):
     if args.report.exists():
         parser.error("Report already exists, choose a new path")
     if detect is None:
-        from detector import detect_leaves
-        detect = detect_leaves
+        from detector import measure_file
+        detect = measure_file
     try:
         with args.report.open("x", newline="", encoding="utf-8") as stream:
             failures = export(images, stream, detect)
