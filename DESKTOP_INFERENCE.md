@@ -1,4 +1,20 @@
-# Leaf counting with the desktop app
+# Leaf counting and coverage
+
+## Try the mask explorer first
+
+Open [mask_explorer.html](mask_explorer.html) from a local checkout in a modern browser. On GitHub, download the HTML file first. The page is self-contained and uses no network resources. The example uses four generated shapes so you can inspect the counting logic without any research images, model weights or installations.
+
+Choose **Instances** to see each layer, **Union** for total visible area or **Overlap** for pixels belonging to at least two masks. The table lists each input in selection order. Empty masks appear in the table but do not increase the nonempty count. Changing the view never changes the measurements.
+
+To inspect your own results, select one PNG per instance from the same image at the same dimensions. Use foreground 255 and background 0. The viewer considers a pixel foreground when its alpha and all three colour channels are at least 128. A 0/1 integer mask must first be scaled to 0/255. Do not use annotated RGB photos, colour class maps or masks from different frames.
+
+For a quick check, overlap masks covering columns 1–2 and 2–3 of a four-pixel row. The viewer should report three visible pixels, one shared pixel and 75% coverage. A third mask covering only column 2 should leave those results unchanged.
+
+The viewer accepts up to 128 masks, 16 MB each, 8192 pixels per side, 12 million pixels per image and 120 million pixels across the selection. Files are decoded sequentially. If a selection fails, the previous completed result stays visible.
+
+Run `node --test test_mask_explorer.cjs` with Node 20 or newer. These offline tests simulate image decoding and canvas operations. They check counting and state transitions independently of browser rendering.
+
+## Run the desktop app
 
 From the repository root, install the project dependencies with `python -m pip install -r requirements.txt` in a virtual environment.
 
