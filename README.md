@@ -65,6 +65,24 @@ micro  IoU 0.5000  Dice 0.6667
 The partial reference covers pixels 1 and 2. Its prediction covers pixels
 2 and 3. One pixel intersects out of three in the union.
 
+### Locate extra and missed pixels
+
+After generating `synthetic` above, use the same NumPy and Pillow environment.
+This independent follow-up tool reads one aligned pair at original resolution.
+
+```sh
+python inspect_pair.py synthetic/reference/partial.png synthetic/prediction/partial.png partial.html
+python -m unittest test_inspect_pair test_evaluate_masks
+```
+
+Expect `IoU 0.3333 · Dice 0.5000`. Open `partial.html` locally. From left to
+right the four pixels are missed, correct leaf, extra and background.
+Expand **Missed** or **Extra** with Enter to view each category separately.
+The report embeds mask maps and filenames. Keep it private for sensitive data.
+Use a fresh HTML filename outside the two mask folders. The tool rejects
+different dimensions and uses the evaluator's binary PNG validation.
+For real pairs, verify alignment yourself. Matching dimensions alone cannot establish it.
+
 ### Check for empty-scene bias
 
 Run this on the synthetic directories created above.
