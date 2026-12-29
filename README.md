@@ -65,6 +65,28 @@ micro  IoU 0.5000  Dice 0.6667
 The partial reference covers pixels 1 and 2. Its prediction covers pixels
 2 and 3. One pixel intersects out of three in the union.
 
+### Check for empty-scene bias
+
+Run this on the synthetic directories created above.
+
+```bash
+python evaluate_masks.py synthetic/reference synthetic/prediction --scenes
+```
+
+The two additional lines should read
+
+```text
+Leaf present (2)  IoU 0.6667  Dice 0.7500
+Empty reference false alarms  0/1 (0.0%)
+```
+
+The perfect empty pair raises the overall macro IoU to 0.7778. For a clearer
+view of leaf segmentation, the first line averages only images with reference
+leaves, including complete misses. The second counts empty reference images
+with any predicted foreground, once per image regardless of area. Missing
+groups display `n/a`. JSON always includes `scenes`, with rates as fractions
+and undefined metrics as `null`. These are synthetic checks only.
+
 ### Score your own held-out images
 
 Prepare two separate flat folders containing only PNG masks. Each photo

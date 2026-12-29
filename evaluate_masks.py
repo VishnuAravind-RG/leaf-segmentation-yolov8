@@ -41,6 +41,23 @@ def scores(tp, fp, fn):
     }
 
 
+def scene_summary(rows):
+    """Separate segmentation quality from false alarms on leaf-free images."""
+    positive = [row for row in rows if row["tp"] + row["fn"]]
+    empty = len(rows) - len(positive)
+    alarms = sum(row["fp"] > 0 for row in rows if not (row["tp"] + row["fn"]))
+    return {
+        "positive_images": len(positive),
+        "positive_macro": {
+            key: sum(row[key] for row in positive) / len(positive)
+            for key in ("iou", "dice")
+        } if positive else None,
+        "empty_references": empty,
+        "false_alarm_images": alarms,
+        "false_alarm_rate": alarms / empty if empty else None,
+    }
+
+
 def evaluate(reference, prediction):
     if reference.resolve() == prediction.resolve():
         raise ValueError("Choose distinct reference and prediction directories")
@@ -67,6 +84,7 @@ def evaluate(reference, prediction):
 
     return {
         "images": rows,
+        "scenes": scene_summary(rows),
         "both_empty": sum(row["tp"] + row["fp"] + row["fn"] == 0 for row in rows),
         "macro": {k: sum(row[k] for row in rows) / len(rows) for k in ("iou", "dice")},
         "micro": scores(*(sum(row[k] for row in rows) for k in ("tp", "fp", "fn"))),
@@ -90,6 +108,8 @@ def main(argv=None):
     parser.add_argument("prediction", type=Path, nargs="?")
     parser.add_argument("--demo", type=Path, help="Create and score a fresh synthetic dataset")
     parser.add_argument("--json", type=Path, help="Write full results to a new file")
+    parser.add_argument("--scenes", action="store_true",
+                        help="Show positive-reference scores and empty-scene false alarms")
     args = parser.parse_args(argv)
     if args.demo is not None:
         if args.reference or args.prediction:
@@ -110,6 +130,17 @@ def main(argv=None):
     print(f"{len(report['images'])} pairs, {report['both_empty']} both empty")
     for kind in ("macro", "micro"):
         print(f"{kind}  IoU {report[kind]['iou']:.4f}  Dice {report[kind]['dice']:.4f}")
+
+    if args.scenes:
+        scenes = report["scenes"]
+        positive = scenes["positive_macro"]
+        rate = scenes["false_alarm_rate"]
+        metrics = (f"IoU {positive['iou']:.4f}  Dice {positive['dice']:.4f}"
+                   if positive else "n/a")
+        percent = f"{rate:.1%}" if rate is not None else "n/a"
+        print(f"Leaf present ({scenes['positive_images']})  {metrics}")
+        print(f"Empty reference false alarms  {scenes['false_alarm_images']}/"
+              f"{scenes['empty_references']} ({percent})")
 
 
 if __name__ == "__main__":

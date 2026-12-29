@@ -120,3 +120,36 @@ class EvaluationTests(unittest.TestCase):
         (self.ref / "unpaired").mkdir()
         with self.assertRaisesRegex(ValueError, "flat PNG"):
             evaluate(self.ref, self.pred)
+
+    def test_scene_rates_count_images_and_keep_total_misses(self):
+        for name, truth, guess in [
+            ("miss.png", [255, 0], [0, 0]),
+            ("hit.png", [255, 255], [255, 255]),
+            ("alarm.png", [0, 0], [255, 255]),
+            ("clean.png", [0, 0], [0, 0]),
+        ]:
+            self.write(self.ref, [truth], name)
+            self.write(self.pred, [guess], name)
+        report = evaluate(self.ref, self.pred)
+        self.assertEqual(report["scenes"], {
+            "positive_images": 2, "positive_macro": {"iou": .5, "dice": .5},
+            "empty_references": 2, "false_alarm_images": 1, "false_alarm_rate": .5,
+        })
+
+    def test_absent_groups_are_undefined(self):
+        for pixel in (0, 255):
+            self.write(self.ref, [[pixel]])
+            self.write(self.pred, [[pixel]])
+            scenes = evaluate(self.ref, self.pred)["scenes"]
+            self.assertIsNone(scenes["false_alarm_rate" if pixel else "positive_macro"])
+            output = io.StringIO()
+            with redirect_stdout(output):
+                main([str(self.ref), str(self.pred), "--scenes"])
+            self.assertIn("n/a", output.getvalue())
+
+    def test_scene_demo(self):
+        output = io.StringIO()
+        with redirect_stdout(output):
+            main(["--demo", str(self.root / "fixture"), "--scenes"])
+        self.assertIn("Leaf present (2)  IoU 0.6667  Dice 0.7500", output.getvalue())
+        self.assertIn("Empty reference false alarms  0/1 (0.0%)", output.getvalue())
